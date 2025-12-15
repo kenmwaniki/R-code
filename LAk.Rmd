@@ -1,0 +1,113 @@
+---
+title: "Untitled"
+author: "Ken Mwaniki Muchira"
+date: "2025-04-02"
+output: html_document
+---
+
+```{r setup, include=FALSE}
+knitr::opts_chunk$set(echo = TRUE)
+```
+
+```{r}
+library(tidyverse)
+library(readxl)
+library(tidymodels)
+library(nnet)   # for multinomial logistic regression
+library(broom)  # for tidy summaries
+
+
+## Step 2: Load the Excel file and inspect sheet names
+
+#We begin by inspecting the sheet names inside your Excel file to confirm what data is available.
+
+
+
+# Read the Excel file
+pfi_data <- read_excel("pfi-data.xlsx", sheet = "curated 2019")
+## Step 3: Load the data from the correct sheet
+
+
+# View first few rows
+head(pfi_data)
+```
+
+
+```{r}
+
+# Select relevant variables and recode them
+pfi_clean <- pfi_data %>%
+  select(ALLGRADEX, SCCHOICE, SCHLHRSWK) %>%
+  filter(ALLGRADEX >= 0, SCCHOICE >= 0, SCHLHRSWK >= 0) %>%  # remove special codes like -1
+  mutate(
+    ALLGRADEX = as.factor(ALLGRADEX),
+    SCCHOICE = as.factor(SCCHOICE),
+    SCHLHRSWK = as.factor(SCHLHRSWK)
+  )
+
+# View cleaned data
+summary(pfi_clean)
+```
+
+
+```{r}
+## Step 5: Split the data into training and testing sets
+
+# Split into training and testing sets
+set.seed(123)  # ensures reproducibility
+
+data_split <- initial_split(pfi_clean, prop = 0.8, strata = ALLGRADEX)
+train_data <- training(data_split)
+test_data <- testing(data_split)
+
+# Check sizes
+nrow(train_data)
+nrow(test_data)
+
+
+
+## Step 6: Fit a multinomial logistic regression model
+
+
+# Define model specification
+multi_spec <- multinom_reg() %>%
+  set_engine("nnet") %>%
+  set_mode("classification")
+
+# Fit model to training data
+multi_fit <- multi_spec %>%
+  fit(ALLGRADEX ~ SCCHOICE + SCHLHRSWK, data = train_data)
+
+# Print model summary
+multi_fit
+```
+
+
+```{r}
+## Step 7: Make predictions and evaluate model performance
+
+
+# Make predictions on the test data
+multi_preds <- predict(multi_fit, new_data = test_data) %>%
+  rename(predicted = .pred_class)
+
+# Combine with true labels
+results <- bind_cols(test_data, multi_preds)
+
+# Show confusion matrix
+conf_mat(results, truth = ALLGRADEX, estimate = predicted)
+
+# Compute accuracy
+accuracy(results, truth = ALLGRADEX, estimate = predicted)
+
+
+### Optional: Improve readability of the confusion matrix
+
+
+# Summary of the confusion matrix including class-level metrics
+conf_mat(results, truth = ALLGRADEX, estimate = predicted) %>%
+  summary()
+
+
+```
+

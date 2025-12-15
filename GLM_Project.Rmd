@@ -1,0 +1,682 @@
+---
+title: "GLM Project"
+author: "Ken Mwaniki Muchira"
+date: "2025-02-26"
+output:
+  word_document: default
+  html_document: default
+---
+
+```{r setup, include=FALSE}
+knitr::opts_chunk$set(echo = TRUE)
+```
+
+
+```{r}
+library(MASS)
+library(ISLR2)
+library(ggplot2)
+library(readxl)
+library(dplyr)
+library(tidymodels)
+
+# Read the Excel file
+pfi_curated_2016 <- read_excel("pfi-data.xlsx", sheet = "curated 2016")
+
+# Reorder columns alphabetically
+pfi_curated_2016 <- pfi_curated_2016
+  #select(all_of(sort(colnames(.))))
+
+# View result
+pfi_curated_2016
+
+```
+
+
+
+```{r}
+pfi_curated_2019 <- read_excel("pfi-data.xlsx", sheet = "curated 2019")
+pfi_curated_2019 <- pfi_curated_2019 %>% dplyr::select(order(colnames(.)))
+pfi_curated_2019
+```
+```{r}
+# List column names
+col_names <- colnames(pfi_curated_2016)
+print(col_names)
+
+```
+
+
+```{r}
+# Convert categorical variables to factors
+pfi_curated <- pfi_curated_2016 %>%
+  mutate(SEGRADES = as.factor(SEGRADES),  # 
+         SEFUTUREX = as.factor(SEFUTUREX),
+         SEGRADEQ = as.factor(SEGRADEQ),
+         EDCPUB = as.factor(EDCPUB),
+         FHWKHRS = as.numeric(FHWKHRS),
+         DSBLTY = as.factor(DSBLTY),
+         FSCOUNSLR = as.factor(FSCOUNSLR),
+         NUMSIBSX = as.integer(NUMSIBSX),
+         TTLHHINC = as.factor(TTLHHINC),
+         FOSPORT = as.factor(FOSPORT))
+pfi_curated
+```
+
+
+
+```{r}
+# List column names
+col_names <- colnames(pfi_curated_2019)
+print(col_names)
+
+```
+```{r}
+grep("FHWKHRS", colnames(pfi_curated_2016), value = TRUE)
+
+```
+
+```{r}
+# Convert all character columns to factors
+pfi_curated_2019 <- pfi_curated_2019 %>%
+  mutate(across(where(is.character), as.factor))
+
+# Now extract categorical variables
+categorical_vars <- names(pfi_curated_2019)[sapply(pfi_curated_2019, is.factor)]
+
+# Print categorical variable names
+print(categorical_vars)
+pfi_curated_2019
+```
+
+
+```{r}
+pfi_curated_2016 <- pfi_curated_2019 %>% 
+  dplyr::select(SEFUTUREX,SEGRADEQ,SEGRADES, EDCPUB, FHWKHRS,DSBLTY,
+         FSCOUNSLR,NUMSIBSX,TTLHHINC,FOSPORT)
+
+pfi_curated_2019 <- pfi_curated_2019 %>%
+  dplyr::select(SEFUTUREX, SEGRADEQ, SEGRADES, EDCPUB, FHWKHRS, DSBLTY, FSCOUNSLR, NUMSIBSX, TTLHHINC, FOSPORT,SEENJOY,SEABSNT, PARGRADEX, SCHLHRSWK, FCSCHOOL, FHHOME, RACEETH,
+         CSEX, EINTNET, HDHEALTH, FSMTNG, BASMID)
+
+pfi_curated_2019 <- pfi_curated_2019 %>%
+  mutate(across(c(SEFUTUREX, SEGRADEQ, SEGRADES, EDCPUB, FHWKHRS, DSBLTY, FSCOUNSLR, NUMSIBSX, TTLHHINC, FOSPORT,SEENJOY,SEABSNT, PARGRADEX, SCHLHRSWK, FCSCHOOL, FHHOME, RACEETH,
+         CSEX, EINTNET, HDHEALTH, FSMTNG, BASMID), as.factor))
+
+
+# Check data structure after conversion
+str(pfi_curated_2019)
+
+# Display the first few rows to confirm selection
+head(pfi_curated_2019)
+```
+
+
+```{r}
+set.seed(123)  # Ensure reproducibility
+library(tidymodels)
+# Split the data into training (80%) and testing (20%) sets
+data_split <- initial_split(pfi_curated_2019, prop = 0.8, strata = SEGRADES)
+train_data <- training(data_split)
+test_data <- testing(data_split)
+
+```
+
+```{r}
+head(train_data)
+```
+
+
+```{r}
+head(test_data)
+```
+
+
+```{r}
+# Check class distribution
+table(train_data$SEGRADES)
+```
+
+
+
+
+
+```{r}
+# Compute class weights (inverse frequency)
+class_weights <- table(train_data$SEGRADES)
+class_weights <- max(class_weights) / class_weights  # Normalize
+# Convert outcome variable to factor
+train_data <- train_data %>%
+  mutate(SEGRADES = as.factor(SEGRADES))
+
+
+# Fit model with class weights
+multinom_model <- multinom_reg(mode = "classification", penalty = 0.001) %>%
+  set_engine("nnet", MaxNWts = 10000, decay = 0.01, class.weights = class_weights)
+
+```
+
+
+```{r}
+library(themis)
+# Specify a multinomial logistic regression model
+#multinom_model <- multinom_reg(mode = "classification") %>%
+  #set_engine("nnet")
+# Define the recipe for data preprocessing
+multinom_recipe <- recipe(SEGRADES ~ ., data = train_data) %>%
+  #step_downsample(SEGRADES) %>% 
+  #step_upsample(SEGRADES) %>% 
+  step_normalize(all_numeric_predictors()) %>% 
+  update_role(SEGRADES, new_role = "outcome")%>%  # Explicitly set SEGRADES as outcome# Normalize numeric predictors
+  step_dummy(all_nominal_predictors(), -all_outcomes())  # Convert categorical variables to dummy variables
+
+```
+
+```{r}
+# Create a workflow that combines the model and recipe
+multinom_workflow <- workflow() %>%
+  add_model(multinom_model) %>%
+  add_recipe(multinom_recipe)
+
+```
+
+```{r}
+# Fit the model on training data
+multinom_fit <- multinom_workflow %>%
+  fit(data = train_data)
+
+multinom_fit
+
+```
+
+```{r}
+summary(multinom_fit)
+```
+
+```{r}
+colnames(test_data)
+str(test_data$SEGRADES)
+```
+
+
+```{r}
+test_predictions <- multinom_fit %>%
+  predict(new_data = test_data)
+
+# Bind predictions to test_data
+test_results <- test_data %>%
+  bind_cols(test_predictions)
+
+# View results
+head(test_results)
+
+
+```
+
+
+```{r}
+# Load yardstick for evaluation
+library(yardstick)
+# Load yardstick for evaluation
+library(yardstick)
+
+# Ensure predictions and actual values are factors
+test_results <- test_results %>%
+  mutate(.pred_class = as.factor(.pred_class))
+
+# Compute accuracy
+accuracy_score <- test_results %>%
+  metrics(truth = SEGRADES, estimate = .pred_class) %>%
+  filter(.metric == "accuracy")
+
+# Print accuracy
+accuracy_score
+
+
+```
+
+
+```{r}
+# Make predictions on test data
+test_predictions <- predict(multinom_fit, new_data = test_data, type = "class")
+
+# Print the first few predictions
+head(test_predictions)
+
+```
+
+```{r}
+# Calculate accuracy
+test_metrics <- test_data %>%
+  bind_cols(test_predictions) %>%
+  metrics(truth = SEGRADES, estimate = .pred_class)
+
+# Print performance metrics
+test_metrics
+
+```
+```{r}
+test_results <- test_data %>%
+  bind_cols(test_predictions)
+test_results
+```
+
+
+
+```{r}
+# Create confusion matrix
+conf_mat(test_results, truth = SEGRADES, estimate = .pred_class)
+
+```
+```{r}
+test_results %>%
+  conf_mat(truth = SEGRADES, estimate = .pred_class) %>%
+  autoplot(type = "heatmap") +  # Ensure heatmap type
+  scale_fill_gradient(low = "grey", high = "blue") +  # Adjust color scale
+  ggtitle("Confusion Matrix Heatmap") +  # Add a title
+  theme_minimal()  # Apply a minimal theme
+
+```
+## Discriminant Analysis
+
+```{r}
+library(dplyr)
+library(GGally)
+library(MVN)
+library(rstatix)
+
+# Assuming your data is in 'pfi_curated_2016' and your predictors are:
+predictor_columns <- c("EDCPUB", "FHWKHRS", "DSBLTY", "FSCOUNSLR", "NUMSIBSX", "TTLHHINC", "FOSPORT")
+outcome_variable <- "SEGRADES"
+```
+
+
+
+```{r}
+library(tidymodels)
+library(discrim)  # For LDA model
+library(yardstick)  # For evaluation
+# Define an LDA model
+lda_model <- discrim_linear(mode = "classification") %>%
+  set_engine("MASS")  # Uses LDA from MASS package
+
+
+```
+
+```{r}
+# Ensure SEGRADES is a factor
+train_data <- train_data %>%
+  mutate(SEGRADES = as.factor(SEGRADES))
+
+test_data <- test_data %>%
+  mutate(SEGRADES = as.factor(SEGRADES))
+
+```
+
+
+```{r}
+lda_recipe <- recipe(SEGRADES ~ ., data = train_data) %>%
+  step_corr(all_numeric_predictors(), threshold = 0.8) %>%  # Removes collinear variables
+  step_normalize(all_numeric_predictors()) %>%
+  step_dummy(all_nominal_predictors(), -all_outcomes())  
+
+
+
+```
+
+
+
+
+```{r}
+# Create a workflow that combines the model and recipe
+lda_workflow <- workflow() %>%
+  add_model(lda_model) %>%
+  add_recipe(lda_recipe)
+
+```
+
+```{r}
+# Fit the model on training data
+lda_fit <- lda_workflow %>%
+  fit(data = train_data)
+
+# Print model details
+lda_fit
+
+```
+
+
+```{r}
+# Extract the LDA model object
+lda_model <- lda_fit$fit  # Extract the trained LDA model
+
+# View coefficients (variable importance)
+lda_model$scaling ## Larger absolute values indicate more important predictors.
+
+```
+
+## SEGRADEQ5 and SEGRADEQ4 have the highest absolute values, making them most important for classification.
+
+
+```{r}
+# Generate class predictions
+lda_predictions <- predict(lda_fit, new_data = test_data, type = "class")
+
+# Bind predictions with actual test data
+test_results <- test_data %>%
+  bind_cols(lda_predictions)
+
+# View predictions
+head(test_results)
+
+```
+
+```{r}
+# Compute accuracy
+accuracy_score_lda <- test_results %>%
+  metrics(truth = SEGRADES, estimate = .pred_class) %>%
+  filter(.metric == "accuracy")
+
+# Print accuracy
+accuracy_score_lda
+
+```
+
+```{r}
+# Create confusion matrix
+conf_mat(test_results, truth = SEGRADES, estimate = .pred_class)
+
+```
+
+
+```{r}
+test_results %>%
+  conf_mat(truth = SEGRADES, estimate = .pred_class) %>%
+  autoplot(type = "heatmap") +  # Ensure heatmap type
+  scale_fill_gradient(low = "grey", high = "blue") +  # Adjust color scale
+  ggtitle("Confusion Matrix Heatmap") +  # Add a title
+  theme_minimal()  # Apply a minimal theme
+```
+
+##### QDA
+
+```{r}
+library(car) # For VIF computation
+
+# Ensure predictors are numeric
+numeric_data <- train_data %>% select(-SEGRADES)
+
+# Compute VIF for all predictors
+vif_values <- car::vif(lm(as.numeric(SEGRADES) ~ ., data = train_data))
+
+# Display VIF values
+vif_values
+
+```
+
+```{r}
+# Check group sizes
+table(train_data$SEGRADES)
+```
+
+
+```{r}
+# Check variance within group 5
+apply(train_data[train_data$SEGRADES == 4, ], 2, var)
+```
+### QDA is not appropriate for this example. 
+### QDA is sensitive to small sample sizes and can struggle when there are significant differences in group sizes.
+### Group 4 had a very small number of observations (255), making it difficult to reliably estimate its covariance matrix.
+
+## Poisson Regression
+
+```{r}
+pfi_curated_2016 <- pfi_curated_2016 %>%
+  mutate(across(where(is.numeric), as.factor))  # Remove the parentheses after is.numeric
+
+categorical_vars <- names(pfi_curated_2016)[sapply(pfi_curated_2016, is.factor)]
+
+print(categorical_vars)
+
+pfi_curated_2016
+```
+
+```{r}
+pfi_curated_2019 <- pfi_curated_2019 %>%
+  mutate(across(where(is.numeric), as.factor))  # Remove the parentheses after is.numeric
+
+categorical_vars <- names(pfi_curated_2016)[sapply(pfi_curated_2019, is.factor)]
+
+print(categorical_vars)
+
+head(pfi_curated_2019)
+```
+
+
+```{r}
+# Combine both datasets if needed
+nhes_data <- bind_rows(pfi_curated_2016 %>% mutate(Year = 2016),
+                       pfi_curated_2019 %>% mutate(Year = 2019))
+
+# Check structure
+str(nhes_data)
+```
+
+
+```{r}
+# Convert categorical variables to factors
+nhes_data <- nhes_data %>%
+  mutate(SEGRADES = as.integer(SEGRADES),  # Ensure SEGRADES is treated as count data
+         SEFUTUREX = as.factor(SEFUTUREX),
+         SEGRADEQ = as.factor(SEGRADEQ),
+         EDCPUB = as.factor(EDCPUB),
+         FHWKHRS = as.numeric(FHWKHRS),
+         DSBLTY = as.factor(DSBLTY),
+         FSCOUNSLR = as.factor(FSCOUNSLR),
+         NUMSIBSX = as.integer(NUMSIBSX),
+         TTLHHINC = as.factor(TTLHHINC),
+         FOSPORT = as.factor(FOSPORT))
+nhes_data
+```
+
+```{r}
+# Check for missing values
+colSums(is.na(nhes_data))
+```
+
+
+```{r}
+# Remove or impute missing values
+nhes_data <- na.omit(nhes_data)  
+```
+
+```{r}
+set.seed(123)  # For reproducibility
+data_split <- initial_split(nhes_data, prop = 0.8, strata = SEGRADES)
+train_data <- training(data_split)
+test_data  <- testing(data_split)
+
+```
+
+```{r}
+poisson_model <- 
+  linear_reg(mode = "regression") %>% 
+  set_engine("glm", family = poisson(link = "log"))
+
+poisson_recipe <- recipe(FHWKHRS ~ SEFUTUREX + SEGRADEQ + EDCPUB + 
+                    SEGRADES + DSBLTY + FSCOUNSLR + 
+                    NUMSIBSX + TTLHHINC + FOSPORT, 
+                    data = train_data) %>%
+  step_dummy(all_nominal_predictors()) %>%  # Convert categorical variables to dummies
+  step_normalize(all_numeric_predictors())  # Normalize numerical predictors
+
+```
+
+```{r}
+poisson_workflow <- workflow() %>%
+  add_model(poisson_model) %>%
+  add_recipe(poisson_recipe)
+
+poisson_fit <- poisson_workflow %>% fit(data = train_data)
+
+```
+
+```{r}
+# Generate predictions
+test_predictions <- predict(poisson_fit, test_data) %>%
+  bind_cols(test_data)
+
+# Evaluate model performance using RMSE and R-squared
+test_predictions %>%
+  metrics(truth = SEGRADES, estimate = .pred)
+
+```
+
+```{r}
+overdispersion <- sum(residuals(poisson_fit$fit$fit, type = "pearson")^2) / 
+                  poisson_fit$fit$fit$df.residual
+overdispersion  # If this value is >> 1, overdispersion is present
+
+```
+
+```{r}
+library(broom)  # For extracting model summaries
+
+# Extract coefficients from the fitted model
+poisson_coefficients <- tidy(poisson_fit)
+
+# View coefficients
+print(poisson_coefficients)
+```
+
+
+##### QDA
+
+```{r}
+library(car) # For VIF computation
+
+# Ensure predictors are numeric
+numeric_data <- train_data2 %>% select(-SEGRADES)
+
+# Compute VIF for all predictors
+vif_values <- car::vif(lm(as.numeric(SEGRADES) ~ ., data = train_data2))
+
+# Display VIF values
+vif_values
+
+```
+
+```{r}
+# Check group sizes
+table(train_data2$SEGRADES)
+```
+
+
+```{r}
+# Check variance within group 5
+apply(train_data2[train_data2$SEGRADES == 4, ], 2, var)
+```
+### QDA is not appropriate for this example. 
+### QDA is sensitive to small sample sizes and can struggle when there are significant differences in group sizes.
+### Group 4 had a very small number of observations (255), making it difficult to reliably estimate its covariance matrix.
+### At least one class has no variance in SEGRADES hence QDA cannot estimate class-specific covariance matrices.
+
+
+
+## Applying Lasso Regression to select the variables that are the strongest predictors of SEGRADES from the ones selected earlier.
+
+## A high penalty is applied  for strong variable selection.
+
+```{r,message=FALSE}
+# Load required libraries
+library(tidymodels)
+library(glmnet)
+
+# 1. Data Preprocessing
+# Remove rows with SEGRADES == -1 (assuming -1 is an invalid category)
+train_data <- train_data[train_data$SEGRADES != -1, ]
+
+# Combine category 4 with category 3 if needed
+#train_data$SEGRADES <- as.character(train_data$SEGRADES)
+#train_data$SEGRADES[train_data$SEGRADES == "4"] <- "3"
+train_data$SEGRADES <- as.factor(train_data$SEGRADES)
+
+# Remove any remaining NA values
+train_data <- na.omit(train_data)
+
+# 2. Create a Recipe for Data Preprocessing
+recipe_obj <- recipe(SEGRADES ~ ., data = train_data) %>%
+  step_dummy(all_nominal_predictors()) %>% # Convert categorical predictors to dummy variables
+  step_zv(all_predictors()) %>%  
+  step_normalize(all_predictors())
+ 
+# 3. Define the LASSO Model Specification
+lasso_spec <- multinom_reg(penalty = 10, mixture = 1) %>% # Adjusted penalty to allow more non-zero coefficients
+  set_engine("glmnet")
+
+# 4. Create a Workflow
+lasso_workflow <- workflow() %>%
+  add_recipe(recipe_obj) %>%
+  add_model(lasso_spec)
+
+# 5. Fit the Final Model to the Training Data
+final_lasso_fit <- fit(lasso_workflow, data = train_data)
+
+# 6. Extract Coefficients
+coefficients <- final_lasso_fit %>%
+  extract_fit_engine() %>%
+  coef()
+
+# 7. Extract the Names of Variables with  Coefficients greater than 0.45
+selected_variables <- lapply(coefficients, function(x) {
+  non_zero_idx <- which(x >3, arr.ind = TRUE)
+  if (length(non_zero_idx) > 0) {
+    rownames(x)[non_zero_idx[, 1]]
+  } else {
+    NULL
+  }
+})
+
+# Flatten the list and remove duplicates
+selected_variables <- unique(unlist(selected_variables))
+
+# 8. Remove the Intercept (if present)
+selected_variables <- selected_variables[selected_variables != "(Intercept)"]
+
+# 9. Print the Selected Variables
+#print(selected_variables)
+
+library(tidymodels)
+
+# Extract preprocessing steps from the trained recipe
+preprocessed_data <- prep(recipe_obj) %>% juice()
+
+# Get the original column names BEFORE one-hot encoding
+original_vars <- colnames(train_data)
+
+# Print them for verification
+print(original_vars)
+
+```
+
+
+
+```{r}
+library(broom)
+
+tidy_coefs <- final_lasso_fit %>%
+  extract_fit_engine() %>%
+  tidy()
+tidy_coefs
+```
+
+
+## The Lasso regression picks out 9 Variables as the strongest predictors of SEGRADES.
+
+```{r}
+# Remove suffixes from one-hot encoded variable names (_X1, _X2, etc.)
+selected_original_vars <- unique(gsub("_X[0-9]+", "", selected_variables))
+
+# Print matched original variables
+print(selected_original_vars)
+```
